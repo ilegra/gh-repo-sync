@@ -220,3 +220,4 @@ __marimo__/
 .streamlit/secrets.toml
 sync.sh
 sync.json
+.agents/mcp_config.json

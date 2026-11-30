@@ -1,67 +1,69 @@
-# Agent Instructions & Code Conventions
+# Agent Instructions & Project Contract
 
-## Encapsulation and API Design
-- **Public vs. Private Differentiation**: Strictly differentiate between public interfaces and private implementation details across all modules, classes, and helper functions.
-- **Private Methods/Functions**: All internal helper methods, utility functions, and non-exported routines MUST be prefixed with a single underscore (`_`).
-- **Minimal Surface Area**: Classes and modules must expose the absolute minimum number of public methods/functions necessary to fulfill their contract.
-- **Docstrings on Public Members**: All public classes, methods, and functions must have descriptive docstrings explaining their purpose, parameters, and return values. Internal/private helpers do not require docstrings if self-explanatory.
+This document defines the authoritative architectural, testing, and operational rules for `gh-repo-sync`.
 
-## Coding guidelines
+## Specialized Skills
 
-### 1. Data Classes & Separation of Concerns
+Implementation details for Python tooling and test authoring live in specialized skills under `.agents/skills/`:
+- **`python-pro`** (`.agents/skills/python-pro/SKILL.md`): Python 3.10+ typing, `ruff`, `mypy --strict`, Poetry commands, `requests` retry patterns, and `src/` codebase idioms.
+- **`python-testing-patterns`** (`.agents/skills/python-testing-patterns/SKILL.md`): `pytest` structure, fixtures, `responses`, `pytest-mock`, `unittest.mock`, and strictly typed test examples.
 
-- **Pure Data Containers**: Data classes, models, and data transfer objects (DTOs) should represent state and hold data only. They must not contain business rules, validation workflows, or external serialization logic.
-- **Service/Client Encapsulation**: Any formatting, parsing, padding, or protocol-specific serialization rules for external systems belong inside the responsible client/service (as private helper methods) or within dedicated converter components, never inside the data models.
+When any general convention conflicts with this file, `AGENTS.md` takes precedence.
 
-### 2. Code Comments & Documentation
+## 1. Encapsulation, API Design & Documentation
 
-- **Minimal & Purposeful Comments**: Code comments should only be added in public methods or complex logic and is not reasonable only looking at the code.
-- **Self-Documenting Code**: Avoid redundant comments that merely restate what readable code is doing.
-- **Public API Documentation**: Use clear, concise docstrings on public classes, methods, and functions to describe parameters, return types, and exceptions.
+- **Public vs. Private Differentiation**: Strictly separate public interfaces from private implementation details across all modules, classes, and helpers.
+- **Private Members**: Prefix all internal helper methods, utility functions, and non-exported routines with a single underscore (`_`).
+- **Minimal Surface Area**: Expose the minimum number of public classes, methods, and functions needed to fulfill a module's contract.
+- **Public API Docstrings**: All public classes, methods, and functions must have clear, concise docstrings describing purpose, parameters, return values, and notable exceptions. Internal helpers do not require docstrings if self-explanatory.
+- **Minimal Inline Comments**: Prefer self-documenting code; add inline comments only for non-obvious invariants or complex logic that cannot be understood from the code alone.
 
-### 5. Testing Principles
+## 2. Data Containers & Separation of Concerns
 
-#### Unit Tests (`tests/unit/`)
+- **Pure Domain DTOs**: Data transfer objects and models that represent domain state (e.g., `@dataclass` and `BaseModel` containers such as `PullRequest`, `PullRequestComment`, `PrSyncResult`, `Branch`) must hold data only—no external I/O, business workflows, or provider-specific serialization logic.
+- **Configuration Models**: Settings models (`SyncConfig(BaseSettings)` in `src/config.py`) may handle environment variable parsing, validation, and derived configuration properties.
+- **Provider, Git & Adapter Encapsulation**: External API formatting, retry/HTTP transport logic, git CLI invocations, and output formatting belong inside providers (`src/providers/`), `src/git/client.py`, `src/core/sync.py`, or adapters (`src/adapters/`).
 
-- **Scope & Isolation**: Unit tests must execute fast, deterministically, and offline without accessing external systems, APIs, or databases. All external dependencies and I/O collaborators must be mocked or injected.
-- **Mandatory Behavior Coverage (Exclude Pure Dataclasses)**: Every class that encapsulates behavior, business logic, workflows, or transformations must be covered by unit tests. Pure dataclasses, models, and DTOs that serve strictly as data containers without business logic must not be unit tested; test data structures only if they encapsulate custom validation, state transitions, or computed properties (`@property` with logic).
-- **Test Exclusively via Public Methods**: Tests must only exercise behaviors through public methods and public APIs. Never test, invoke, or inspect private methods (`_method`) in unit tests.
-- **Required Test Scenarios**: A comprehensive unit test suite for any behavioral class must systematically cover:
-  1. *Successful Collaboration (Valid Input & Valid Dependency Output)*: Valid input is given, external dependencies/collaborators return valid outputs, and the method orchestrates and returns the expected results.
-  2. *Internal Behavior & State (Valid Input)*: Valid input is given, validating internal business logic, data transformations, calculations, and expected state mutations.
-  3. *Dependency Failure Handling (Valid Input & Failing Dependencies)*: Valid input is given, but external dependencies or collaborators reply with errors or raise exceptions (e.g., network timeouts, HTTP 4xx/5xx responses), validating proper error translation, logging, resilience, or exception propagation.
-  4. *Invalid Input Handling (Negative Scenarios)*: Invalid, missing, null, empty, or malformed inputs are given, validating that proper validation errors or domain exceptions (`ValueError`, `TypeError`) are raised.
-- **Scenario Naming ("Given..When..Then" Pattern)**: Test function and method names must strictly follow the `test_given_<precondition>_when_<action>_then_<outcome>` pattern to clearly document test intent and expected behavior.
+## 3. Testing Contract
+
+### Unit Tests (`tests/unit/`)
+
+- **Scope & Isolation**: Unit tests must be fast, deterministic, and completely offline. Mock or inject all HTTP, git subprocess, and external dependencies.
+- **Behavior Coverage (Exclude Pure DTOs)**: Cover every class and function that encapsulates behavior, workflows, validation, or transformations. Do not unit-test pure data-only DTOs unless they define custom validation, state transitions, or computed `@property` logic.
+- **Public API Only**: Exercise behavior exclusively through public methods and functions. Never invoke or inspect private (`_method`) helpers directly in unit tests.
+- **Required Scenarios**: A unit test suite for any behavioral class must cover:
+  1. *Successful Collaboration*: Valid inputs with valid collaborator outputs produce the expected result.
+  2. *Internal Behavior & State*: Valid inputs verify business logic, transformations, and state transitions.
+  3. *Dependency Failure Handling*: Failing dependencies (HTTP 4xx/5xx, timeouts, `GitError`, provider errors) are handled, translated, logged, or propagated properly.
+  4. *Invalid Input Handling*: Missing, empty, or malformed inputs raise the expected validation or domain errors (`ValueError`, `TypeError`, `ValidationError`).
+- **BDD Naming Pattern**: Name all new and updated tests using `test_given_<precondition>_when_<action>_then_<outcome>`.
   - *Examples*:
-    - `test_given_valid_repo_url_and_successful_client_when_scraping_then_returns_repository`
-    - `test_given_unregistered_repository_when_updating_progress_then_creates_new_record_and_marks_in_progress`
-    - `test_given_network_timeout_from_transport_when_listing_directory_then_raises_scraper_connection_error`
-    - `test_given_empty_repository_url_when_scraping_then_raises_value_error`
-    - `test_given_existing_repository_when_registering_then_preserves_status_and_migration_dates`
+    - `test_given_disabled_origin_repo_when_executing_sync_then_marks_already_disabled`
+    - `test_given_branch_mapping_when_syncing_branches_then_pushes_to_mapped_destination`
+    - `test_given_ado_http_500_when_checking_disabled_then_returns_false`
+    - `test_given_unsupported_origin_provider_when_resolving_provider_then_raises_value_error`
 
-#### Integration Tests (`tests/integration/`)
+### Integration Tests (`tests/integration/`)
 
-- **Scope & Validation**: Integration tests validate end-to-end interactions and protocol compliance between the implementation and external dependencies (e.g., Dockerized platforms such as SVN/Jenkins, live Google Sheets API).
-- **Execution & Isolation Constraints**: Run against configured local test containers or integration environments. Avoid parallel execution when tests share state or external resources to prevent race conditions and cross-test contamination.
-- **Realistic Data Flows**: Validate end-to-end persistence, network retry behaviors, payload serialization, and live integration boundaries using representative domain data.
+- **Scope & Validation**: Validate end-to-end sync flows and provider protocol compliance using local bare git repositories and Dockerized HTTP emulators (`tests/integration/emulators/`).
+- **Execution & Isolation**: Run serially when tests share Docker containers or repository state to avoid cross-test interference.
 
-### 4. Logging Guidelines & Standards
+*(For pytest fixtures, `responses`, `pytest-mock`, and `mypy --strict` test patterns, use the `python-testing-patterns` skill.)*
 
-- **Default Level**: The application-wide default logging level is `INFO`. Operational execution should provide meaningful progress and lifecycle visibility out-of-the-box without inundating stdout/stderr.
-- **Logger Initialization**: Always declare a module-level logger via standard library:
+## 4. Logging & Security Standards
+
+- **Default Level**: Application-wide default log level is `INFO`, configurable via the `LOG_LEVEL` environment variable in `src/main.py`.
+- **Logger Initialization**: Use `structlog` with a module-level logger:
   ```python
-  import logging
+  import structlog
 
-  logger = logging.getLogger(__name__)
+  logger = structlog.get_logger(__name__)
   ```
-- **Level Standards & Criteria**:
-  - `DEBUG`: Fine-grained operational tracing and diagnostic diagnostics intended for debugging and troubleshooting.
-    - *When to use*: Detailed in-memory diff breakdowns (counts of added, updated, unchanged records per entity key), skipped malformed spreadsheet rows (with row index and reason), chunk partition sizes and ranges during batch processing, raw response status and parsed entity keys.
-  - `INFO`: Coarse-grained operational milestones and lifecycle progress markers (default visibility).
-    - *When to use*: Initiation and completion of inventory synchronization workflows, high-level summary metrics (e.g., `"Synchronized %d records (added=%d, updated=%d, unchanged=%d)"`), start and completion of batch persistence chunks to external storage (e.g., `"Batch appending %d rows to '%s' tab..."`).
-  - `ERROR`: Unrecoverable errors, unexpected operational failures, network drops, or corrupt configuration states.
-    - *When to use*: Unhandled exceptions, failed non-retriable Google Sheets API executions, authentication failures, missing/corrupted credential files, or fatal payload conversions before domain exception translation.
-- **Rules of Conduct**:
-  - **Zero Secret Leakage**: Never log credentials, bearer tokens, passwords, API keys, or private authorization headers.
-  - **Parameterized Formatting**: Use parameterized format arguments (`logger.info("Processed %d items", count)`) rather than f-strings to avoid unnecessary string interpolation overhead when log levels are inactive.
-  - **Domain Separation**: Do not pollute pure dataclasses or abstract structural protocols with logging statements. Logging belongs within service orchestrators, diff computation engines, transport adapters, and CLI dispatchers.
+- **Structured Keyword Arguments**: Pass dynamic context as structured keyword arguments (e.g., `logger.info("Creating new branch on destination", branch=dest_branch)`) rather than f-strings or `%` formatting.
+- **Level Criteria**:
+  - `DEBUG`: Fine-grained diagnostic traces (git commands executed, exclusive-path restoration/purging details, already-synced branches, unparseable URL fallbacks).
+  - `INFO`: Coarse-grained lifecycle milestones and summary metrics (sync step transitions, discovered branches, branch creation/updates/pruning, PR sync milestones, final sync completion).
+  - `WARNING`: Recoverable or skipped conditions (disabled origin repo, unsupported PR sync configuration, invalid mapped branch names, non-fatal branch deletion failures).
+  - `ERROR`: Unrecoverable operational failures (configuration validation errors, failed git pushes, failed tag pushes, unhandled sync failures).
+- **Zero Secret Leakage**: Never log PATs, bearer tokens, passwords, authorization headers, or authenticated remote URLs. Always pass secret values through `mask_patterns` when instantiating `Git`.
+- **Domain Separation**: Keep pure DTOs and abstract interfaces free of logging statements; log inside orchestrators, providers, git clients, adapters, and CLI entrypoints.
