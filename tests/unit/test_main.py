@@ -1,3 +1,4 @@
+import logging
 import os
 import tempfile
 from unittest.mock import MagicMock, patch
@@ -161,6 +162,34 @@ def test_main_help_flag(capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
     assert "Usage: gh-repo-sync" in captured.out
     assert "ORIGIN_URL" in captured.out
+
+
+def test_given_default_log_level_when_running_main_then_configures_info_logging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
+    with (
+        patch("src.main.logging.basicConfig") as mock_basic_config,
+        patch("src.main.SyncConfig", side_effect=ValueError("Invalid config")),
+    ):
+        ret = main([])
+        assert ret == 1
+        mock_basic_config.assert_called_once()
+        assert mock_basic_config.call_args.kwargs["level"] == logging.INFO
+
+
+def test_given_debug_log_level_env_when_running_main_then_configures_debug_logging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    with (
+        patch("src.main.logging.basicConfig") as mock_basic_config,
+        patch("src.main.SyncConfig", side_effect=ValueError("Invalid config")),
+    ):
+        ret = main([])
+        assert ret == 1
+        mock_basic_config.assert_called_once()
+        assert mock_basic_config.call_args.kwargs["level"] == logging.DEBUG
 
 
 def test_gh_repo_sync_package_exports() -> None:

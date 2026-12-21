@@ -1,10 +1,10 @@
+import logging
 import re
 import urllib.parse
 from dataclasses import dataclass
 from typing import Any
 
 import requests
-import structlog
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 
@@ -20,7 +20,7 @@ from src.providers.base import (
     validate_branch_name,
 )
 
-logger = structlog.get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 _ORIGIN_PR_ID_PATTERN = re.compile(r"<!--\s*gh-repo-sync:origin-pr-id=([^\s]+)\s*-->")
 _ORIGIN_COMMENT_ID_PATTERN = re.compile(
@@ -165,9 +165,10 @@ class GitHubUserResolver:
                 if response.status_code != 200:
                     logger.warning(
                         "Failed to fetch GitHub organization members via GraphQL; "
-                        "falling back to plain-text user attribution",
-                        org=self._org,
-                        status_code=response.status_code,
+                        "falling back to plain-text user attribution "
+                        "org=%s status_code=%s",
+                        self._org,
+                        response.status_code,
                     )
                     return
 
@@ -178,9 +179,10 @@ class GitHubUserResolver:
                     logger.warning(
                         "Unable to load GitHub organization members "
                         "(ensure 'Organization -> Members: Read' permission is granted "
-                        "and destination owner is an organization)",
-                        org=self._org,
-                        errors=errors,
+                        "and destination owner is an organization) "
+                        "org=%s errors=%s",
+                        self._org,
+                        errors,
                     )
                     return
 
@@ -206,9 +208,9 @@ class GitHubUserResolver:
                         ambiguous_names.add(norm_name)
                         logger.debug(
                             "Ambiguous GitHub org member display name; "
-                            "skipping automatic resolution",
-                            org=self._org,
-                            display_name=name,
+                            "skipping automatic resolution org=%s display_name=%s",
+                            self._org,
+                            name,
                         )
                     else:
                         self._org_name_to_login[norm_name] = clean_login
@@ -223,9 +225,9 @@ class GitHubUserResolver:
         except Exception as e:
             logger.warning(
                 "Failed to query GitHub organization members; "
-                "falling back to plain-text user attribution",
-                org=self._org,
-                error=str(e),
+                "falling back to plain-text user attribution org=%s error=%s",
+                self._org,
+                e,
             )
 
     def resolve(self, display_name: str) -> str | None:
@@ -458,10 +460,11 @@ class GitHubPrImporter(PrImporter):
         )
         if response.status_code == 422:
             logger.warning(
-                "Skipping PR creation due to GitHub 422 validation error",
-                head=head,
-                base=base,
-                body=response.text[:200],
+                "Skipping PR creation due to GitHub 422 validation error "
+                "head=%s base=%s body=%s",
+                head,
+                base,
+                response.text[:200],
             )
             return None
         response.raise_for_status()
@@ -495,11 +498,12 @@ class GitHubPrImporter(PrImporter):
         )
         if response.status_code in (403, 422):
             logger.warning(
-                "Skipping PR assignees update due to GitHub API error",
-                pr_number=pr_number,
-                assignees=assignees,
-                status_code=response.status_code,
-                body=response.text[:200],
+                "Skipping PR assignees update due to GitHub API error "
+                "pr_number=%s assignees=%s status_code=%s body=%s",
+                pr_number,
+                assignees,
+                response.status_code,
+                response.text[:200],
             )
             return False
         response.raise_for_status()
@@ -526,9 +530,9 @@ class GitHubPrImporter(PrImporter):
                 url = self._next_link(response.headers)
         except Exception as e:
             logger.warning(
-                "Failed to list existing PR reviews",
-                pr_number=pr_number,
-                error=str(e),
+                "Failed to list existing PR reviews pr_number=%s error=%s",
+                pr_number,
+                e,
             )
         return authors
 
@@ -547,17 +551,19 @@ class GitHubPrImporter(PrImporter):
                         any_added = True
                 return any_added
             logger.warning(
-                "Skipping requested reviewer due to GitHub 422 validation error",
-                pr_number=pr_number,
-                reviewers=reviewers,
-                body=response.text[:200],
+                "Skipping requested reviewer due to GitHub 422 validation error "
+                "pr_number=%s reviewers=%s body=%s",
+                pr_number,
+                reviewers,
+                response.text[:200],
             )
             return False
         if response.status_code == 403:
             logger.warning(
-                "Skipping requested reviewers due to GitHub 403 permission error",
-                pr_number=pr_number,
-                reviewers=reviewers,
+                "Skipping requested reviewers due to GitHub 403 permission error "
+                "pr_number=%s reviewers=%s",
+                pr_number,
+                reviewers,
             )
             return False
         response.raise_for_status()
@@ -572,10 +578,11 @@ class GitHubPrImporter(PrImporter):
         )
         if response.status_code in (403, 404, 422):
             logger.warning(
-                "Skipping removal of requested reviewers due to GitHub API error",
-                pr_number=pr_number,
-                reviewers=reviewers,
-                status_code=response.status_code,
+                "Skipping removal of requested reviewers due to GitHub API error "
+                "pr_number=%s reviewers=%s status_code=%s",
+                pr_number,
+                reviewers,
+                response.status_code,
             )
             return False
         response.raise_for_status()
@@ -664,7 +671,7 @@ class GitHubPrImporter(PrImporter):
             return states
         except Exception as e:
             logger.warning(
-                "Failed to query comment minimized states via GraphQL", error=str(e)
+                "Failed to query comment minimized states via GraphQL error=%s", e
             )
             return {}
 
@@ -755,18 +762,20 @@ class GitHubPrImporter(PrImporter):
                 )
                 if response.status_code != 200:
                     logger.warning(
-                        "Failed to fetch PR review threads via GraphQL",
-                        pr_number=pr_number,
-                        status_code=response.status_code,
+                        "Failed to fetch PR review threads via GraphQL "
+                        "pr_number=%s status_code=%s",
+                        pr_number,
+                        response.status_code,
                     )
                     return thread_by_comment
 
                 payload: dict[str, Any] = response.json()
                 if payload.get("errors"):
                     logger.warning(
-                        "GraphQL returned errors while fetching PR review threads",
-                        pr_number=pr_number,
-                        errors=payload.get("errors"),
+                        "GraphQL returned errors while fetching PR review threads "
+                        "pr_number=%s errors=%s",
+                        pr_number,
+                        payload.get("errors"),
                     )
                 pr_data = (
                     (payload.get("data") or {}).get("repository", {}).get("pullRequest")
@@ -804,9 +813,9 @@ class GitHubPrImporter(PrImporter):
                     break
         except Exception as e:
             logger.warning(
-                "Failed to query PR review threads via GraphQL",
-                pr_number=pr_number,
-                error=str(e),
+                "Failed to query PR review threads via GraphQL pr_number=%s error=%s",
+                pr_number,
+                e,
             )
         return thread_by_comment
 
@@ -901,13 +910,15 @@ class GitHubPrImporter(PrImporter):
         )
         if response.status_code == 422:
             logger.warning(
-                "Falling back to issue comment due to GitHub 422 on review comment",
-                pr_number=pr_number,
-                origin_comment_id=comment.id,
-                file_path=comment.file_path,
-                line=comment.line,
-                in_reply_to=in_reply_to,
-                body=response.text[:200],
+                "Falling back to issue comment due to GitHub 422 on review comment "
+                "pr_number=%s origin_comment_id=%s file_path=%s line=%s "
+                "in_reply_to=%s body=%s",
+                pr_number,
+                comment.id,
+                comment.file_path,
+                comment.line,
+                in_reply_to,
+                response.text[:200],
             )
             return None
         response.raise_for_status()
@@ -994,15 +1005,18 @@ class GitHubPrImporter(PrImporter):
             payload: dict[str, Any] = response.json()
             if payload.get("errors"):
                 logger.warning(
-                    f"GraphQL returned errors while {action[:-1]}ing review thread",
-                    thread_id=thread_id,
-                    errors=payload.get("errors"),
+                    "GraphQL returned errors while %sing review thread "
+                    "thread_id=%s errors=%s",
+                    action[:-1],
+                    thread_id,
+                    payload.get("errors"),
                 )
         except Exception as e:
             logger.warning(
-                f"Failed to {action} PR review thread via GraphQL",
-                thread_id=thread_id,
-                error=str(e),
+                "Failed to %s PR review thread via GraphQL thread_id=%s error=%s",
+                action,
+                thread_id,
+                e,
             )
 
     @staticmethod
@@ -1250,7 +1264,7 @@ class GitHubPrImporter(PrImporter):
             open_gh_prs = self._list_open_pull_requests()
         except Exception as e:
             msg = f"Failed to list open GitHub pull requests: {e}"
-            logger.error("Failed to list open GitHub pull requests", error=str(e))
+            logger.error("Failed to list open GitHub pull requests error=%s", e)
             result.errors.append(msg)
             return result
 
@@ -1265,9 +1279,9 @@ class GitHubPrImporter(PrImporter):
         for origin_pr in origin_prs:
             if origin_pr.is_from_fork:
                 logger.info(
-                    "Skipping fork pull request",
-                    origin_pr_id=origin_pr.id,
-                    title=origin_pr.title,
+                    "Skipping fork pull request origin_pr_id=%s title=%s",
+                    origin_pr.id,
+                    origin_pr.title,
                 )
                 continue
 
@@ -1283,10 +1297,11 @@ class GitHubPrImporter(PrImporter):
                 or mapped_target not in available_branches
             ):
                 logger.info(
-                    "Skipping pull request with missing destination branch",
-                    origin_pr_id=origin_pr.id,
-                    head=mapped_source,
-                    base=mapped_target,
+                    "Skipping pull request with missing destination branch "
+                    "origin_pr_id=%s head=%s base=%s",
+                    origin_pr.id,
+                    mapped_source,
+                    mapped_target,
                 )
                 continue
 
@@ -1349,9 +1364,9 @@ class GitHubPrImporter(PrImporter):
             except Exception as e:
                 msg = f"Failed to reconcile origin PR #{origin_pr.id}: {e}"
                 logger.error(
-                    "Failed to reconcile pull request",
-                    origin_pr_id=origin_pr.id,
-                    error=str(e),
+                    "Failed to reconcile pull request origin_pr_id=%s error=%s",
+                    origin_pr.id,
+                    e,
                 )
                 result.errors.append(msg)
 
@@ -1367,10 +1382,11 @@ class GitHubPrImporter(PrImporter):
                         f"(origin #{origin_id}): {e}"
                     )
                     logger.error(
-                        "Failed to close completed pull request",
-                        pr_number=gh_pr.number,
-                        origin_pr_id=origin_id,
-                        error=str(e),
+                        "Failed to close completed pull request "
+                        "pr_number=%s origin_pr_id=%s error=%s",
+                        gh_pr.number,
+                        origin_id,
+                        e,
                     )
                     result.errors.append(msg)
 
@@ -1513,7 +1529,7 @@ class GitHubProvider(DestinationProvider):
                 continue
             if not validate_branch_name(branch_name, self.git):
                 logger.warning(
-                    "Ignoring invalid Destination branch name", branch=branch_name
+                    "Ignoring invalid Destination branch name branch=%s", branch_name
                 )
                 continue
             branches.append(

@@ -53,13 +53,14 @@ When any general convention conflicts with this file, `AGENTS.md` takes preceden
 ## 4. Logging & Security Standards
 
 - **Default Level**: Application-wide default log level is `INFO`, configurable via the `LOG_LEVEL` environment variable in `src/main.py`.
-- **Logger Initialization**: Use `structlog` with a module-level logger:
+- **Logger Initialization**: Use Python's standard library `logging` with a module-level logger:
   ```python
-  import structlog
+  import logging
 
-  logger = structlog.get_logger(__name__)
+  logger = logging.getLogger(__name__)
   ```
-- **Structured Keyword Arguments**: Pass dynamic context as structured keyword arguments (e.g., `logger.info("Creating new branch on destination", branch=dest_branch)`) rather than f-strings or `%` formatting.
+- **Lazy Formatting**: Pass dynamic context via `%s` placeholders with inline `key=value` fields (e.g., `logger.info("Creating new branch on destination branch=%s", dest_branch)`) rather than f-strings or eager `%` formatting.
+- **Configuration Ownership**: Call `logging.basicConfig(...)` strictly inside the CLI entrypoint (`src/main.py`) so embedding applications retain control over log level, handlers, and formatting.
 - **Level Criteria**:
   - `DEBUG`: Fine-grained diagnostic traces (git commands executed, exclusive-path restoration/purging details, already-synced branches, unparseable URL fallbacks).
   - `INFO`: Coarse-grained lifecycle milestones and summary metrics (sync step transitions, discovered branches, branch creation/updates/pruning, PR sync milestones, final sync completion).
