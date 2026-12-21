@@ -1,16 +1,16 @@
 import base64
+import logging
 import re
 import urllib.parse
 
 import requests
-import structlog
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 
 from src.git.client import Git
 from src.providers.base import Branch, OriginProvider, validate_branch_name
 
-logger = structlog.get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class AzureDevOpsProvider(OriginProvider):
@@ -92,8 +92,8 @@ class AzureDevOpsProvider(OriginProvider):
         parsed = self._parse_ado_url()
         if not parsed:
             logger.debug(
-                "Could not parse ADO org/project/repo from URL for API check",
-                url=self.repo_url,
+                "Could not parse ADO org/project/repo from URL for API check url=%s",
+                self.repo_url,
             )
             return False
 
@@ -115,20 +115,22 @@ class AzureDevOpsProvider(OriginProvider):
                 data = response.json()
                 is_disabled = bool(data.get("isDisabled", False))
                 logger.info(
-                    "Checked ADO repository status via API",
-                    repo=repo,
-                    is_disabled=is_disabled,
+                    "Checked ADO repository status via API repo=%s is_disabled=%s",
+                    repo,
+                    is_disabled,
                 )
                 return is_disabled
             else:
                 logger.warning(
-                    "Azure DevOps API returned non-200 status code",
-                    status_code=response.status_code,
-                    body=response.text[:200],
+                    "Azure DevOps API returned non-200 status code "
+                    "status_code=%s body=%s",
+                    response.status_code,
+                    response.text[:200],
                 )
         except Exception as e:
             logger.warning(
-                "Failed to check if Azure DevOps repo is disabled via API", error=str(e)
+                "Failed to check if Azure DevOps repo is disabled via API error=%s",
+                e,
             )
 
         return False
@@ -200,7 +202,7 @@ class AzureDevOpsProvider(OriginProvider):
                 continue
             if not validate_branch_name(branch_name, self.git):
                 logger.warning(
-                    "Ignoring invalid Origin branch name", branch=branch_name
+                    "Ignoring invalid Origin branch name branch=%s", branch_name
                 )
                 continue
             branches.append(

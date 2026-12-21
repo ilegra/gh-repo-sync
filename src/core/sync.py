@@ -1,9 +1,8 @@
 import fnmatch
+import logging
 import os
 import re
 import shutil
-
-import structlog
 
 from src.config import SyncConfig, SyncResult
 from src.git.client import Git, GitError
@@ -17,7 +16,7 @@ from src.providers.base import (
     validate_branch_name as validate_branch_name,
 )
 
-logger = structlog.get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 _TAG_PUSH_PATTERN = re.compile(r"\* \[new tag\]\s+\S+\s+->\s+(\S+)")
 
@@ -107,9 +106,9 @@ class SyncManager:
 
             if self.git.ref_exists(ref_check):
                 logger.debug(
-                    "Restoring destination exclusive asset",
-                    path=clean_path,
-                    base_ref=base_ref,
+                    "Restoring destination exclusive asset path=%s base_ref=%s",
+                    clean_path,
+                    base_ref,
                 )
                 if os.path.exists(full_path):
                     if os.path.isdir(full_path):
@@ -121,7 +120,7 @@ class SyncManager:
             else:
                 if os.path.exists(full_path):
                     logger.debug(
-                        "Removing destination asset not in base ref", path=clean_path
+                        "Removing destination asset not in base ref path=%s", clean_path
                     )
                     if os.path.isdir(full_path):
                         shutil.rmtree(full_path, ignore_errors=True)
@@ -148,8 +147,8 @@ class SyncManager:
                                 os.path.join(root, filename), repo_root
                             )
                             logger.debug(
-                                "Purging origin exclusive asset (glob file)",
-                                path=rel_path,
+                                "Purging origin exclusive asset (glob file) path=%s",
+                                rel_path,
                             )
                             self.git.rm([rel_path], cached=True, rf=True)
                             os.remove(os.path.join(root, filename))
@@ -160,8 +159,8 @@ class SyncManager:
                                 os.path.join(root, dirname), repo_root
                             )
                             logger.debug(
-                                "Purging origin exclusive asset (glob dir)",
-                                path=rel_path,
+                                "Purging origin exclusive asset (glob dir) path=%s",
+                                rel_path,
                             )
                             self.git.rm([rel_path], cached=True, rf=True)
                             shutil.rmtree(
@@ -172,14 +171,15 @@ class SyncManager:
                 tracked_files = self.git.ls_files(clean_item)
                 if tracked_files:
                     logger.debug(
-                        "Purging origin exclusive tracked files", path=clean_item
+                        "Purging origin exclusive tracked files path=%s", clean_item
                     )
                     self.git.rm(tracked_files, cached=True, rf=True)
 
                 full_path = os.path.join(repo_root, clean_item)
                 if os.path.exists(full_path):
                     logger.debug(
-                        "Purging origin exclusive workspace file/dir", path=clean_item
+                        "Purging origin exclusive workspace file/dir path=%s",
+                        clean_item,
                     )
                     self.git.rm([clean_item], cached=True, rf=True)
                     if os.path.isdir(full_path):
@@ -279,14 +279,15 @@ class SyncManager:
         )
 
         logger.info(
-            "Detected destination default branch", default_branch=default_branch
+            "Detected destination default branch default_branch=%s", default_branch
         )
         logger.info(
-            "Discovered branches",
-            origin_count=len(origin_branches),
-            origin_branches=[b.name for b in origin_branches],
-            dest_count=len(destination_branches),
-            dest_branches=[b.name for b in destination_branches],
+            "Discovered branches origin_count=%d origin_branches=%s "
+            "dest_count=%d dest_branches=%s",
+            len(origin_branches),
+            [b.name for b in origin_branches],
+            len(destination_branches),
+            [b.name for b in destination_branches],
         )
         return origin_branches, destination_branches, default_branch
 
@@ -296,22 +297,24 @@ class SyncManager:
         assert self.git is not None
         push_res = self.git.push(self.destination_remote, ref=dest_branch)
         if push_res.success:
-            logger.info(success_msg, branch=dest_branch)
+            logger.info("%s branch=%s", success_msg, dest_branch)
             return dest_branch, None
-        logger.error(error_msg, branch=dest_branch, stderr=push_res.stderr)
+        logger.error("%s branch=%s stderr=%s", error_msg, dest_branch, push_res.stderr)
         return None, f"Push failed for branch `{dest_branch}`"
 
     def _sync_new_branch(
         self, dest_branch: str, origin_ref: str, default_branch: str
     ) -> tuple[str | None, str | None]:
         assert self.git is not None
-        logger.info("Creating new branch on destination", branch=dest_branch)
+        logger.info("Creating new branch on destination branch=%s", dest_branch)
         self.git.checkout(dest_branch, base_ref=origin_ref, create=True)
 
         seed_ref = self._resolve_seed_reference(dest_branch, default_branch)
         if self.git.ref_exists(seed_ref):
             logger.debug(
-                "Applying exclusive asset seed", seed_ref=seed_ref, branch=dest_branch
+                "Applying exclusive asset seed seed_ref=%s branch=%s",
+                seed_ref,
+                dest_branch,
             )
             self._protect_destination_exclusive_assets(seed_ref)
 
@@ -346,7 +349,7 @@ class SyncManager:
         self, dest_branch: str, origin_ref: str, dest_ref: str
     ) -> tuple[str | None, str | None]:
         assert self.git is not None
-        logger.info("Performing fast-forward sync", branch=dest_branch)
+        logger.info("Performing fast-forward sync branch=%s", dest_branch)
         self.git.checkout(dest_branch, base_ref=origin_ref, create=True)
 
         self._protect_destination_exclusive_assets(dest_ref)
@@ -379,7 +382,7 @@ class SyncManager:
         self, dest_branch: str, origin_ref: str, dest_ref: str, default_branch: str
     ) -> tuple[str | None, str | None]:
         assert self.git is not None
-        logger.info("Performing 3-way merge sync", branch=dest_branch)
+        logger.info("Performing 3-way merge sync branch=%s", dest_branch)
         self.git.checkout(dest_branch, base_ref=dest_ref, create=True)
 
         author_name, author_email = self._resolve_origin_author(origin_ref)
@@ -437,13 +440,15 @@ class SyncManager:
         )
         if not validate_branch_name(dest_branch, self.git):
             logger.warning(
-                "Mapped destination branch name is invalid", dest_branch=dest_branch
+                "Mapped destination branch name is invalid dest_branch=%s", dest_branch
             )
             return None, None, None
 
         origin_ref = origin_branch.remote_ref
         if not self.git.ref_exists(origin_ref):
-            logger.warning("Origin remote reference not found", origin_ref=origin_ref)
+            logger.warning(
+                "Origin remote reference not found origin_ref=%s", origin_ref
+            )
             return None, None, None
 
         dest_ref = self.destination_provider.get_remote_ref(dest_branch)
@@ -458,9 +463,9 @@ class SyncManager:
         # Case 2: Destination already has all commits from origin
         if self.git.merge_base_is_ancestor(origin_ref, dest_ref):
             logger.debug(
-                "Branch already fully synced",
-                origin=origin_branch.name,
-                destination=dest_branch,
+                "Branch already fully synced origin=%s destination=%s",
+                origin_branch.name,
+                dest_branch,
             )
             return dest_branch, None, None
 
@@ -510,9 +515,10 @@ class SyncManager:
 
         if exporter is None or importer is None:
             logger.warning(
-                "Pull request sync is enabled but not supported by providers",
-                has_exporter=exporter is not None,
-                has_importer=importer is not None,
+                "Pull request sync is enabled but not supported by providers "
+                "has_exporter=%s has_importer=%s",
+                exporter is not None,
+                importer is not None,
             )
             return PrSyncResult()
 
@@ -553,8 +559,8 @@ class SyncManager:
 
             if not self.git.ref_exists(origin_ref):
                 logger.info(
-                    "Branch deleted on Origin, pruning on Destination",
-                    branch=dest_branch_name,
+                    "Branch deleted on Origin, pruning on Destination branch=%s",
+                    dest_branch_name,
                 )
                 del_res = self.git.push(
                     self.destination_remote, ref=dest_branch_name, delete=True
@@ -567,8 +573,8 @@ class SyncManager:
                     )
                     sync_errors.append(error_msg)
                     logger.warning(
-                        "Failed to delete branch on destination",
-                        branch=dest_branch_name,
+                        "Failed to delete branch on destination branch=%s",
+                        dest_branch_name,
                     )
         return removed_branches, sync_errors
 
@@ -582,7 +588,7 @@ class SyncManager:
 
         if not push_tags.success:
             sync_errors.append("Push failed for tags")
-            logger.error("Failed to push tags", stderr=push_tags.stderr)
+            logger.error("Failed to push tags stderr=%s", push_tags.stderr)
         else:
             # stderr format: " * [new tag]         v1.0.0 -> v1.0.0"
             synced_tags = _TAG_PUSH_PATTERN.findall(push_tags.stderr)

@@ -1,11 +1,10 @@
+import logging
 import os
 import re
 import subprocess
 from typing import Optional
 
-import structlog
-
-logger = structlog.get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class GitError(Exception):
@@ -62,7 +61,7 @@ class Git:
         """Executes an arbitrary git command within the configured working directory."""
         cmd = ["git"] + list(args)
         cmd_str = self.mask_text(" ".join(cmd))
-        logger.debug("Executing git command", cmd=cmd_str, cwd=self.cwd)
+        logger.debug("Executing git command cmd=%s cwd=%s", cmd_str, self.cwd)
 
         try:
             process = subprocess.run(
@@ -85,7 +84,7 @@ class Git:
         except GitError:
             raise
         except Exception as e:
-            logger.exception("Unexpected error executing git", error=str(e))
+            logger.exception("Unexpected error executing git error=%s", e)
             raise GitError(f"Unexpected git error: {e}")
 
     def clone(self, url: str, target_dir: str) -> GitResult:

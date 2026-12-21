@@ -1,10 +1,10 @@
 import base64
+import logging
 import re
 import urllib.parse
 from typing import Any
 
 import requests
-import structlog
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 
@@ -18,7 +18,7 @@ from src.providers.base import (
     validate_branch_name,
 )
 
-logger = structlog.get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class BitbucketCloudPrExporter(PrExporter):
@@ -198,15 +198,17 @@ class BitbucketCloudPrExporter(PrExporter):
                 if response.status_code in (401, 403):
                     logger.warning(
                         "Insufficient permissions to read Bitbucket Cloud PRs "
-                        "(ensure 'Pull requests: Read' scope is granted)",
-                        status_code=response.status_code,
+                        "(ensure 'Pull requests: Read' scope is granted) "
+                        "status_code=%s",
+                        response.status_code,
                     )
                     return []
                 if response.status_code != 200:
                     logger.warning(
-                        "Bitbucket Cloud PR API returned non-200 status",
-                        status_code=response.status_code,
-                        body=response.text[:200],
+                        "Bitbucket Cloud PR API returned non-200 status "
+                        "status_code=%s body=%s",
+                        response.status_code,
+                        response.text[:200],
                     )
                     return []
 
@@ -218,8 +220,8 @@ class BitbucketCloudPrExporter(PrExporter):
                 url = str(next_url) if next_url else None
         except Exception as e:
             logger.warning(
-                "Failed to fetch open pull requests from Bitbucket Cloud",
-                error=str(e),
+                "Failed to fetch open pull requests from Bitbucket Cloud error=%s",
+                e,
             )
             return []
 
@@ -238,15 +240,16 @@ class BitbucketCloudPrExporter(PrExporter):
             if response.status_code == 404:
                 return None
             logger.warning(
-                "Bitbucket Cloud PR lookup returned non-200 status",
-                pr_id=pr_id,
-                status_code=response.status_code,
+                "Bitbucket Cloud PR lookup returned non-200 status "
+                "pr_id=%s status_code=%s",
+                pr_id,
+                response.status_code,
             )
         except Exception as e:
             logger.warning(
-                "Failed to fetch pull request from Bitbucket Cloud",
-                pr_id=pr_id,
-                error=str(e),
+                "Failed to fetch pull request from Bitbucket Cloud pr_id=%s error=%s",
+                pr_id,
+                e,
             )
         return None
 
@@ -267,9 +270,10 @@ class BitbucketCloudPrExporter(PrExporter):
                 )
                 if response.status_code != 200:
                     logger.warning(
-                        "Bitbucket Cloud PR comments API returned non-200 status",
-                        pr_id=pr_id,
-                        status_code=response.status_code,
+                        "Bitbucket Cloud PR comments API returned non-200 status "
+                        "pr_id=%s status_code=%s",
+                        pr_id,
+                        response.status_code,
                     )
                     return comments
 
@@ -287,9 +291,10 @@ class BitbucketCloudPrExporter(PrExporter):
                 url = str(next_url) if next_url else None
         except Exception as e:
             logger.warning(
-                "Failed to fetch pull request comments from Bitbucket Cloud",
-                pr_id=pr_id,
-                error=str(e),
+                "Failed to fetch pull request comments from Bitbucket Cloud "
+                "pr_id=%s error=%s",
+                pr_id,
+                e,
             )
 
         surviving_ids = {c.id for c in comments}
@@ -428,8 +433,9 @@ class BitbucketCloudProvider(OriginProvider):
         parsed = self._parse_bitbucket_url()
         if not parsed:
             logger.debug(
-                "Could not parse Bitbucket workspace/repo_slug from URL for API check",
-                url=self.repo_url,
+                "Could not parse Bitbucket workspace/repo_slug from URL for API check "
+                "url=%s",
+                self.repo_url,
             )
             return None
 
@@ -448,14 +454,15 @@ class BitbucketCloudProvider(OriginProvider):
                 self._repo_metadata = data
                 return data
             logger.warning(
-                "Bitbucket Cloud API returned non-200 status code",
-                status_code=response.status_code,
-                body=response.text[:200],
+                "Bitbucket Cloud API returned non-200 status code "
+                "status_code=%s body=%s",
+                response.status_code,
+                response.text[:200],
             )
         except Exception as e:
             logger.warning(
-                "Failed to query Bitbucket Cloud repository metadata via API",
-                error=str(e),
+                "Failed to query Bitbucket Cloud repository metadata via API error=%s",
+                e,
             )
 
         return None
@@ -470,9 +477,9 @@ class BitbucketCloudProvider(OriginProvider):
             data.get("is_archived", False) or data.get("is_read_only", False)
         )
         logger.info(
-            "Checked Bitbucket Cloud repository status via API",
-            repo=self.get_repo_name(),
-            is_disabled=is_disabled,
+            "Checked Bitbucket Cloud repository status via API repo=%s is_disabled=%s",
+            self.get_repo_name(),
+            is_disabled,
         )
         return is_disabled
 
@@ -577,7 +584,7 @@ class BitbucketCloudProvider(OriginProvider):
                 continue
             if not validate_branch_name(branch_name, self.git):
                 logger.warning(
-                    "Ignoring invalid Origin branch name", branch=branch_name
+                    "Ignoring invalid Origin branch name branch=%s", branch_name
                 )
                 continue
             branches.append(

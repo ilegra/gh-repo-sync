@@ -4,9 +4,6 @@ import shutil
 import sys
 import tempfile
 
-import structlog
-from structlog.types import Processor
-
 from src.adapters.github_action import GithubActionOutputAdapter
 from src.config import SyncConfig
 from src.core.sync import SyncManager
@@ -20,18 +17,10 @@ def _setup_logging() -> None:
     log_level_str = os.getenv("LOG_LEVEL", "INFO").upper()
     log_level = getattr(logging, log_level_str, logging.INFO)
 
-    processors: list[Processor] = [
-        structlog.contextvars.merge_contextvars,
-        structlog.processors.add_log_level,
-        structlog.processors.TimeStamper(fmt="iso"),
-        structlog.dev.ConsoleRenderer(colors=True),
-    ]
-
-    structlog.configure(
-        processors=processors,
-        wrapper_class=structlog.make_filtering_bound_logger(log_level),
-        logger_factory=structlog.PrintLoggerFactory(),
-        cache_logger_on_first_use=True,
+    logging.basicConfig(
+        level=log_level,
+        format="%(asctime)s [%(levelname)-8s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
     )
 
 
@@ -81,12 +70,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     _setup_logging()
-    logger = structlog.get_logger(__name__)
+    logger = logging.getLogger(__name__)
 
     try:
         config = SyncConfig()
     except Exception as e:
-        logger.error("Configuration validation error", error=str(e))
+        logger.error("Configuration validation error error=%s", e)
         return 1
 
     # Setup isolated git workspace
@@ -125,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         adapter = GithubActionOutputAdapter()
         adapter.publish(result)
     except Exception as e:
-        logger.error("Synchronization failed", error=str(e))
+        logger.error("Synchronization failed error=%s", e)
         return 1
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -135,14 +124,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if result.errors:
-        logger.error("Sync completed with errors", errors=result.errors)
+        logger.error("Sync completed with errors errors=%s", result.errors)
         return 1
 
     logger.info(
-        "Repository sync completed successfully",
-        evaluated=result.evaluated_branches,
-        updated=result.updated_branches,
-        removed=result.removed_branches,
+        "Repository sync completed successfully evaluated=%s updated=%s removed=%s",
+        result.evaluated_branches,
+        result.updated_branches,
+        result.removed_branches,
     )
     return 0
 
