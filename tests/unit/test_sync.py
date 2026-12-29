@@ -708,3 +708,146 @@ class TestSyncManager:
         mock_importer.reconcile.assert_called_once()
         call_kwargs = mock_importer.reconcile.call_args.kwargs
         assert call_kwargs["user_mapping"] == {"Jane Doe": "jdoe"}
+
+    def test_given_new_branch_when_executing_sync_then_pushes_fully_qualified_branch_refspec(
+        self,
+    ) -> None:
+        manager, mock_git = _create_mock_sync_manager(
+            origin_branches=[
+                Branch(name="main", remote_ref="origin/main", is_default=True),
+                Branch(name="v1.0.0", remote_ref="origin/v1.0.0", is_default=False),
+            ],
+            dest_branches=[
+                Branch(name="main", remote_ref="dest/main", is_default=True),
+            ],
+            merge_base_true_for=[("origin/main", "dest/main")],
+        )
+        mock_git.ref_exists.side_effect = lambda ref: (
+            ref
+            in (
+                "origin/main",
+                "origin/v1.0.0",
+                "dest/main",
+            )
+        )
+
+        with patch("src.core.sync.Git") as MockGit:
+            MockGit.return_value = MagicMock()
+            result = manager.execute()
+
+        assert result.errors == []
+        assert result.updated_branches == ["v1.0.0"]
+        mock_git.push.assert_any_call("dest", ref="refs/heads/v1.0.0:refs/heads/v1.0.0")
+
+    def test_given_fast_forward_branch_when_executing_sync_then_pushes_fully_qualified_branch_refspec(
+        self,
+    ) -> None:
+        manager, mock_git = _create_mock_sync_manager(
+            origin_branches=[
+                Branch(name="v1.0.0", remote_ref="origin/v1.0.0", is_default=True),
+            ],
+            dest_branches=[
+                Branch(name="v1.0.0", remote_ref="dest/v1.0.0", is_default=True),
+            ],
+            merge_base_true_for=[("dest/v1.0.0", "origin/v1.0.0")],
+        )
+        mock_git.diff.return_value = []
+        mock_git.log_one.return_value = "feat: update"
+
+        with patch("src.core.sync.Git") as MockGit:
+            MockGit.return_value = MagicMock()
+            result = manager.execute()
+
+        assert result.errors == []
+        assert result.updated_branches == ["v1.0.0"]
+        mock_git.push.assert_any_call("dest", ref="refs/heads/v1.0.0:refs/heads/v1.0.0")
+
+    def test_given_diverged_branch_when_executing_sync_then_pushes_fully_qualified_branch_refspec(
+        self,
+    ) -> None:
+        manager, mock_git = _create_mock_sync_manager(
+            origin_branches=[
+                Branch(name="v1.0.0", remote_ref="origin/v1.0.0", is_default=True),
+            ],
+            dest_branches=[
+                Branch(name="v1.0.0", remote_ref="dest/v1.0.0", is_default=True),
+            ],
+            merge_base_true_for=[],
+        )
+        mock_git.diff.return_value = []
+        mock_git.ls_files.return_value = []
+        mock_git.log_one.return_value = "feat: diverged"
+
+        with patch("src.core.sync.Git") as MockGit:
+            MockGit.return_value = MagicMock()
+            result = manager.execute()
+
+        assert result.errors == []
+        assert result.updated_branches == ["v1.0.0"]
+        mock_git.push.assert_any_call("dest", ref="refs/heads/v1.0.0:refs/heads/v1.0.0")
+
+    def test_given_deleted_origin_branch_when_executing_sync_then_prunes_fully_qualified_branch_ref(
+        self,
+    ) -> None:
+        manager, mock_git = _create_mock_sync_manager(
+            origin_branches=[
+                Branch(name="main", remote_ref="origin/main", is_default=True),
+            ],
+            dest_branches=[
+                Branch(name="main", remote_ref="dest/main", is_default=True),
+                Branch(name="v1.0.0", remote_ref="dest/v1.0.0", is_default=False),
+            ],
+            merge_base_true_for=[("origin/main", "dest/main")],
+        )
+        mock_git.ref_exists.side_effect = lambda ref: (
+            ref
+            in (
+                "origin/main",
+                "dest/main",
+                "dest/v1.0.0",
+            )
+        )
+
+        with patch("src.core.sync.Git") as MockGit:
+            MockGit.return_value = MagicMock()
+            result = manager.execute()
+
+        assert result.errors == []
+        assert result.removed_branches == ["v1.0.0"]
+        mock_git.push.assert_any_call("dest", ref="refs/heads/v1.0.0", delete=True)
+
+    def test_given_branch_push_failure_when_executing_sync_then_records_error_in_result(
+        self,
+    ) -> None:
+        manager, mock_git = _create_mock_sync_manager(
+            origin_branches=[
+                Branch(name="main", remote_ref="origin/main", is_default=True),
+                Branch(name="v1.0.0", remote_ref="origin/v1.0.0", is_default=False),
+            ],
+            dest_branches=[
+                Branch(name="main", remote_ref="dest/main", is_default=True),
+            ],
+            merge_base_true_for=[("origin/main", "dest/main")],
+        )
+        mock_git.ref_exists.side_effect = lambda ref: (
+            ref
+            in (
+                "origin/main",
+                "origin/v1.0.0",
+                "dest/main",
+            )
+        )
+
+        def _push_side_effect(remote: str, **kwargs: Any) -> GitResult:
+            if kwargs.get("ref") == "refs/heads/v1.0.0:refs/heads/v1.0.0":
+                return GitResult(1, "", "remote rejected", [])
+            return GitResult(0, "", "", [])
+
+        mock_git.push.side_effect = _push_side_effect
+
+        with patch("src.core.sync.Git") as MockGit:
+            MockGit.return_value = MagicMock()
+            result = manager.execute()
+
+        assert result.updated_branches == []
+        assert result.errors == ["Push failed for branch `v1.0.0`"]

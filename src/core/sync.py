@@ -295,7 +295,8 @@ class SyncManager:
         self, dest_branch: str, success_msg: str, error_msg: str
     ) -> tuple[str | None, str | None]:
         assert self.git is not None
-        push_res = self.git.push(self.destination_remote, ref=dest_branch)
+        refspec = f"refs/heads/{dest_branch}:refs/heads/{dest_branch}"
+        push_res = self.git.push(self.destination_remote, ref=refspec)
         if push_res.success:
             logger.info("%s branch=%s", success_msg, dest_branch)
             return dest_branch, None
@@ -563,7 +564,9 @@ class SyncManager:
                     dest_branch_name,
                 )
                 del_res = self.git.push(
-                    self.destination_remote, ref=dest_branch_name, delete=True
+                    self.destination_remote,
+                    ref=f"refs/heads/{dest_branch_name}",
+                    delete=True,
                 )
                 if del_res.success:
                     removed_branches.append(dest_branch_name)
