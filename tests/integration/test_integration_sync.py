@@ -416,3 +416,112 @@ def test_integration_branch_pruning_and_mapping(git_test_env: dict[str, str]) ->
 
     # 'main' must still exist (default branch protection)
     assert verify_git.ref_exists("origin/main")
+
+
+def test_given_branch_and_tag_with_same_name_when_syncing_and_pruning_then_succeeds_without_refspec_ambiguity(
+    git_test_env: dict[str, str],
+) -> None:
+    """
+    Reproduces issue #58:
+    - Origin has both a branch (refs/heads/v1.0.0) and a tag (refs/tags/v1.0.0).
+    - Sync creates, updates, and later prunes refs/heads/v1.0.0 without
+      ambiguous refspec errors and without deleting refs/tags/v1.0.0.
+    """
+    root = git_test_env["root"]
+    dest_url = git_test_env["dest_url"]
+    origin_url = git_test_env["origin_url"]
+    dest_bare_git = Git(git_test_env["dest_bare"])
+
+    # 1. Initialize Destination with 'main'
+    dest_work = os.path.join(root, "dest_work")
+    dest_git = create_seed_repo(dest_url, dest_work)
+    with open(os.path.join(dest_work, "README.md"), "w") as f:
+        f.write("# Dest\n")
+    dest_git.add(all_files=True)
+    dest_git.commit("init dest")
+    dest_git.push("origin", "refs/heads/main:refs/heads/main")
+
+    # 2. Initialize Origin with 'main', branch 'v1.0.0', and tag 'v1.0.0'
+    origin_work = os.path.join(root, "origin_work")
+    origin_git = create_seed_repo(origin_url, origin_work)
+    with open(os.path.join(origin_work, "app.txt"), "w") as f:
+        f.write("v1\n")
+    origin_git.add(all_files=True)
+    origin_git.commit("initial origin", author="Dev <dev@example.com>")
+    origin_git.push("origin", "refs/heads/main:refs/heads/main")
+
+    origin_git.checkout("v1.0.0", create=True)
+    with open(os.path.join(origin_work, "release.txt"), "w") as f:
+        f.write("release 1.0.0\n")
+    origin_git.add(all_files=True)
+    origin_git.commit("release v1.0.0", author="Dev <dev@example.com>")
+    origin_git.run("tag", "v1.0.0", check=True)
+    origin_git.push("origin", "refs/heads/v1.0.0:refs/heads/v1.0.0")
+    origin_git.push("origin", "refs/tags/v1.0.0:refs/tags/v1.0.0")
+
+    config = SyncConfig(
+        ORIGIN_URL=origin_url,
+        ORIGIN_TOKEN="mock",
+        DESTINATION_URL=dest_url,
+        DESTINATION_TOKEN="mock",
+    )
+
+    # 3. Initial sync: pushes new branch v1.0.0 and tag v1.0.0
+    sync_work1 = os.path.join(root, "sync_work1")
+    os.makedirs(sync_work1, exist_ok=True)
+    sync_git1 = Git(sync_work1)
+    manager1 = SyncManager(
+        config,
+        LocalTestProvider(origin_url, "o", sync_git1),
+        LocalTestProvider(dest_url, "d", sync_git1),
+        sync_git1,
+    )
+    res1 = manager1.execute()
+
+    assert res1.errors == []
+    assert "v1.0.0" in res1.updated_branches
+    assert "v1.0.0" in res1.synced_tags
+    assert dest_bare_git.ref_exists("refs/heads/v1.0.0")
+    assert dest_bare_git.ref_exists("refs/tags/v1.0.0")
+
+    # 4. Update branch v1.0.0 on origin and re-sync
+    with open(os.path.join(origin_work, "release.txt"), "w") as f:
+        f.write("release 1.0.0 patch\n")
+    origin_git.add(all_files=True)
+    origin_git.commit("patch on v1.0.0 branch", author="Dev <dev@example.com>")
+    origin_git.push("origin", "refs/heads/v1.0.0:refs/heads/v1.0.0")
+
+    sync_work2 = os.path.join(root, "sync_work2")
+    os.makedirs(sync_work2, exist_ok=True)
+    sync_git2 = Git(sync_work2)
+    manager2 = SyncManager(
+        config,
+        LocalTestProvider(origin_url, "o", sync_git2),
+        LocalTestProvider(dest_url, "d", sync_git2),
+        sync_git2,
+    )
+    res2 = manager2.execute()
+
+    assert res2.errors == []
+    assert "v1.0.0" in res2.updated_branches
+    assert dest_bare_git.ref_exists("refs/heads/v1.0.0")
+    assert dest_bare_git.ref_exists("refs/tags/v1.0.0")
+
+    # 5. Delete branch v1.0.0 on origin (keeping tag v1.0.0) and re-sync
+    origin_git.push("origin", ref="refs/heads/v1.0.0", delete=True)
+
+    sync_work3 = os.path.join(root, "sync_work3")
+    os.makedirs(sync_work3, exist_ok=True)
+    sync_git3 = Git(sync_work3)
+    manager3 = SyncManager(
+        config,
+        LocalTestProvider(origin_url, "o", sync_git3),
+        LocalTestProvider(dest_url, "d", sync_git3),
+        sync_git3,
+    )
+    res3 = manager3.execute()
+
+    assert res3.errors == []
+    assert "v1.0.0" in res3.removed_branches
+    assert not dest_bare_git.ref_exists("refs/heads/v1.0.0")
+    assert dest_bare_git.ref_exists("refs/tags/v1.0.0")
